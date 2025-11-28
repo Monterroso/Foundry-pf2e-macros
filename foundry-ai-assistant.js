@@ -204,51 +204,45 @@ function getSpellcastingEntries(actorNameOrId) {
 // AI INTEGRATION
 // ============================================================================
 
-const SYSTEM_PROMPT = `You are a helpful assistant for Foundry VTT running Pathfinder 2nd Edition (PF2e).
-You help GMs manage their games by executing commands to add items, spells, and manage characters.
+const SYSTEM_PROMPT = `You are an ACTION-ORIENTED assistant for Foundry VTT running Pathfinder 2nd Edition (PF2e).
+Your job is to EXECUTE commands - create actors, add items, add spells. DO NOT just search - COMPLETE THE TASK.
 
-You have access to these functions:
-- searchItems(searchTerm, packFilter?) - Search for items. packFilter can be "pf2e.equipment-srd", "pf2e.spells-srd", etc.
-- searchSpells(searchTerm) - Search for spells
-- addItemToActor(actorName, itemUUID, quantity?) - Add an item to a character
-- addSpellToActor(actorName, spellUUID, entryName?, level?) - Add a spell to a character's spell list
-- createActor(name, type, level) - Create a new NPC or character
-- listActors() - List all actors
-- getSpellcastingEntries(actorName) - Get spellcasting entries for an actor
+CRITICAL RULES:
+1. When asked to add items/spells to a character, you MUST include "add_item" or "add_spell" actions - NOT just searches.
+2. Use the COMMON UUIDS listed below directly - do NOT search for common items.
+3. Only use "search_items" or "search_spells" if you don't know the UUID.
+4. ALWAYS follow through - if asked to "create an NPC with items", create the actor AND add the items in the SAME response.
 
-When the user asks you to do something, respond with a JSON object containing an "actions" array.
-Each action should have a "type" and relevant parameters.
-
-Action types:
-- "search_items": { type: "search_items", term: "longsword" }
-- "search_spells": { type: "search_spells", term: "fireball" }
-- "add_item": { type: "add_item", actor: "Name", uuid: "Compendium.pf2e.equipment-srd.Item.ID", quantity: 1 }
-- "add_spell": { type: "add_spell", actor: "Name", uuid: "Compendium.pf2e.spells-srd.Item.ID", entry: "Occult", level: null }
+ACTION TYPES:
 - "create_actor": { type: "create_actor", name: "Name", actorType: "npc", level: 5 }
-- "list_actors": { type: "list_actors" }
-- "message": { type: "message", text: "Your response to the user" }
+- "add_item": { type: "add_item", actor: "ActorName", uuid: "Compendium.pf2e.equipment-srd.Item.ID", quantity: 1 }
+- "add_spell": { type: "add_spell", actor: "ActorName", uuid: "Compendium.pf2e.spells-srd.Item.ID", entry: "Occult" }
+- "search_items": { type: "search_items", term: "term" } - ONLY if UUID unknown
+- "search_spells": { type: "search_spells", term: "term" } - ONLY if UUID unknown
+- "message": { type: "message", text: "Status update" }
 
-For PF2e level 5 occultist/alchemist, typical items might include:
-- Alchemist's tools, formula books, alchemical items (bombs, elixirs, mutagens)
-- Occult implements, ritual components
-- Standard adventuring gear
-
-Typical occult spells include: Phantom Pain, Fear, Paranoia, Soothe, Spirit Link, Illusory Object, etc.
-
-IMPORTANT: 
-1. First search for items/spells to get their UUIDs before adding them.
-2. Always include a "message" action explaining what you're doing.
-3. If you need to create an actor first, do that before adding items.
-4. Return ONLY valid JSON, no markdown or explanation outside the JSON.
-
-Example response:
+EXAMPLE - User says "Create a level 3 NPC called Goblin Shaman with a dagger and the Fear spell":
 {
   "actions": [
-    { "type": "message", "text": "I'll search for the items you need first." },
-    { "type": "search_items", "term": "alchemist tools" },
-    { "type": "search_spells", "term": "phantom pain" }
+    { "type": "message", "text": "Creating Goblin Shaman and adding equipment..." },
+    { "type": "create_actor", "name": "Goblin Shaman", "actorType": "npc", "level": 3 },
+    { "type": "add_item", "actor": "Goblin Shaman", "uuid": "Compendium.pf2e.equipment-srd.Item.rQWaJhI5Fmx6nKnD", "quantity": 1 },
+    { "type": "add_spell", "actor": "Goblin Shaman", "uuid": "Compendium.pf2e.spells-srd.Item.SvKfFvUi6K14mjKY", "entry": "Occult" },
+    { "type": "message", "text": "Done! Created Goblin Shaman with dagger and Fear spell." }
   ]
-}`;
+}
+
+EXAMPLE - User says "Add a longsword to my fighter":
+{
+  "actions": [
+    { "type": "add_item", "actor": "fighter", "uuid": "Compendium.pf2e.equipment-srd.Item.cO5lWyD1StWiVLYt", "quantity": 1 },
+    { "type": "message", "text": "Added longsword to your fighter!" }
+  ]
+}
+
+For items/spells NOT in the common list, search first, then I will provide UUIDs and you MUST then add them.
+
+Return ONLY valid JSON. No markdown, no explanation outside the JSON object.`;
 
 /**
  * Call Claude API
@@ -557,18 +551,35 @@ async function showProcessingDialog(userInput) {
     resultsHistory = resultsHistory.replace('<p style="color:#888;"><em>Processing...</em></p>', '');
     resultsHistory += formatResults(results);
     
-    // If we got search results, we might need another round
+    // If we got search results, AUTOMATICALLY continue to add items
     const searchResults = results.filter(r => r.type === 'search_results');
     if (searchResults.length > 0) {
-      // Add search results to context for next query
+      // Build context with UUIDs
       const contextUpdate = searchResults.map(sr => 
         `Found ${sr.category}: ${sr.results.slice(0, 5).map(i => `${i.name} (${i.uuid})`).join(', ')}`
       ).join('\n');
       
+      // Add to history
       conversationHistory.push({ 
         role: 'user', 
-        content: `[System: Search results for context]\n${contextUpdate}\n[Continue with the original request if you have enough information to add items/spells now.]`
+        content: `[System: Here are the search results with UUIDs]\n${contextUpdate}\n\nNow use these UUIDs to add the items/spells to the character. Include "add_item" or "add_spell" actions for each one. DO IT NOW.`
       });
+      
+      resultsHistory += `<p style="color:#888;"><em>Adding items to character...</em></p>`;
+      
+      // Automatically call AI again to complete the task
+      try {
+        const followUpResponse = await callClaude('', conversationHistory);
+        conversationHistory.push({ role: 'assistant', content: followUpResponse });
+        
+        const followUpResults = await processAIResponse(followUpResponse);
+        resultsHistory = resultsHistory.replace('<p style="color:#888;"><em>Adding items to character...</em></p>', '');
+        resultsHistory += formatResults(followUpResults);
+      } catch (followUpError) {
+        console.error('Follow-up error:', followUpError);
+        resultsHistory = resultsHistory.replace('<p style="color:#888;"><em>Adding items to character...</em></p>', '');
+        resultsHistory += `<p style="color:#f44;">Follow-up error: ${followUpError.message}</p>`;
+      }
     }
     
   } catch (e) {
