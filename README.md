@@ -106,6 +106,39 @@ Enter one item ID per line in the text area to add multiple items at once.
 
 ---
 
+### 4. Add Spell to Character (`add-spell-to-character.js`)
+
+Add spells directly to a character's spellcasting entry (spell list).
+
+**Features:**
+- Search the PF2e spell compendium by partial name
+- Select specific spellcasting entry (Arcane, Divine, Primal, Occult)
+- Support for both prepared and spontaneous casters
+- Option to add heightened versions of spells
+- Shows spell level and traits in search results
+- Automatically links spell to the correct spellcasting entry
+
+**Usage:**
+1. Create a new macro in Foundry
+2. Copy the contents of `add-spell-to-character.js`
+3. Set macro type to "Script"
+4. Run the macro
+5. Select character and spellcasting entry
+6. Search for a spell and click to select it
+7. Optionally choose a heightened level
+8. Click "Add Spell"
+
+**Spellcasting Entry Types:**
+- **Prepared** (Wizard, Cleric, Druid) - Spells prepared daily
+- **Spontaneous** (Sorcerer, Bard) - Spells known/signature spells
+- **Focus** - Focus spells from feats
+- **Innate** - Innate spellcasting from ancestry/items
+
+**Heightening:**
+Use the "Spell Level" dropdown to add a spell at a higher level than its base. Useful for prepared casters who want to prepare a spell in a higher slot.
+
+---
+
 ## Installation
 
 ### Method 1: Create Macros Manually
