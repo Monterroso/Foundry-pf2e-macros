@@ -139,6 +139,68 @@ Use the "Spell Level" dropdown to add a spell at a higher level than its base. U
 
 ---
 
+### 5. AI Game Assistant (`foundry-ai-assistant.js`)
+
+An AI-powered assistant that understands natural language commands and executes them in Foundry.
+
+**Features:**
+- Natural language interface - just describe what you want
+- Powered by Claude AI (requires Anthropic API key)
+- Can search items and spells
+- Can create NPCs and add items/spells to them
+- Conversational - remembers context within a session
+
+**Usage:**
+1. Get an API key from [console.anthropic.com](https://console.anthropic.com)
+2. Create a new macro with the script contents
+3. Run the macro
+4. Enter your API key when prompted (or set it in the script)
+5. Type natural language commands!
+
+**Example Commands:**
+- "Create a level 5 NPC named Shadow Cultist"
+- "Search for alchemist fire"
+- "Add a longsword to Shadow Cultist"
+- "Add the spell Phantom Pain to Shadow Cultist's occult spells"
+- "Create a level 5 occultist NPC with alchemist items and occult spells"
+
+---
+
+### 6. Batch Commands (`batch-commands.js`)
+
+Quick console helper functions for power users. No AI required - just direct function calls.
+
+**Usage:**
+1. Open browser console (F12 or Cmd+Option+I)
+2. Paste the entire script contents
+3. Call functions directly!
+
+**Available Commands:**
+```javascript
+// Search
+await pf2e.search("longsword")
+await pf2e.searchSpells("fireball")
+
+// Add items/spells
+await pf2e.addItem("Character Name", "longsword")
+await pf2e.addSpell("Character Name", "magic missile", "Arcane")
+
+// Create NPCs
+await pf2e.createNPC("Shadow Cultist", 5)
+
+// Batch operations
+await pf2e.batchAddItems("Character", ["longsword", "chain mail", "backpack"])
+await pf2e.batchAddSpells("Character", ["fireball", "haste", "fly"], "Arcane")
+
+// Quick NPC setup
+await pf2e.createOccultistAlchemist("Shadow Brewer", 5)
+
+// Utilities
+pf2e.listActors()
+```
+
+---
+
 ## Installation
 
 ### Method 1: Create Macros Manually
