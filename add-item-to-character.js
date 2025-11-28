@@ -197,6 +197,7 @@ function showAddItemDialog() {
         <div class="form-group">
           <label>Item Source:</label>
           <select name="itemSource" id="itemSource">
+            <option value="auto">Auto-Detect (Recommended)</option>
             <option value="world">World Items (by ID)</option>
             <option value="compendium">Compendium (by Pack + ID)</option>
             <option value="uuid">UUID (Full Reference)</option>
@@ -212,10 +213,10 @@ function showAddItemDialog() {
         
         <div class="form-group">
           <label id="itemIdLabel">Item ID(s):</label>
-          <textarea name="itemIds" rows="4" placeholder="Enter item ID(s), one per line...
-Example:
-ABC123xyz
-DEF456abc"></textarea>
+          <textarea name="itemIds" rows="4" placeholder="Enter item ID(s) or UUID(s), one per line...
+Examples:
+Compendium.pf2e.equipment-srd.Item.gWr4q4HiyGhETA8H
+ABC123xyz"></textarea>
         </div>
         
         <div class="form-group">
@@ -225,6 +226,7 @@ DEF456abc"></textarea>
         
         <p style="font-size:11px; color:#888;">
           <strong>Tips:</strong><br>
+          • <strong>Auto-Detect</strong>: Automatically figures out the format (recommended!)<br>
           • World Items: Use the item ID from the Items Directory<br>
           • Compendium: Select pack (e.g., pf2e.equipment-srd) and enter item ID<br>
           • UUID: Use full UUID like "Compendium.pf2e.equipment-srd.Item.ABC123"<br>
@@ -266,11 +268,24 @@ DEF456abc"></textarea>
           for (const itemId of itemIds) {
             try {
               let item;
+              let effectiveSource = itemSource;
               
-              switch (itemSource) {
+              // Auto-detect format if set to auto
+              if (itemSource === 'auto') {
+                if (itemId.startsWith('Compendium.') || itemId.startsWith('Item.') || itemId.startsWith('Actor.')) {
+                  effectiveSource = 'uuid';
+                } else if (itemId.includes('.')) {
+                  effectiveSource = 'uuid'; // Treat pack.id format as UUID-resolvable
+                } else {
+                  // Try world item first, fall back to error
+                  effectiveSource = 'world';
+                }
+              }
+              
+              switch (effectiveSource) {
                 case 'world':
                   item = getWorldItemById(itemId);
-                  if (!item) throw new Error(`World item "${itemId}" not found.`);
+                  if (!item) throw new Error(`World item "${itemId}" not found. Try using full UUID format like "Compendium.pf2e.equipment-srd.Item.${itemId}"`);
                   break;
                   
                 case 'compendium':
@@ -324,9 +339,10 @@ DEF456abc"></textarea>
         
         // Update placeholder text based on source
         const placeholder = {
+          'auto': 'Enter item ID(s) or UUID(s), one per line...\nExamples:\nCompendium.pf2e.equipment-srd.Item.ABC123\ngWr4q4HiyGhETA8H',
           'world': 'Enter item ID(s), one per line...\nExample:\nABC123xyz',
           'compendium': 'Enter item ID(s) from the selected compendium, one per line...',
-          'uuid': 'Enter full UUID(s), one per line...\nExample:\nCompendium.dnd5e.items.Item.ABC123'
+          'uuid': 'Enter full UUID(s), one per line...\nExample:\nCompendium.pf2e.equipment-srd.Item.ABC123'
         };
         html.find('[name="itemIds"]').attr('placeholder', placeholder[source]);
       });
