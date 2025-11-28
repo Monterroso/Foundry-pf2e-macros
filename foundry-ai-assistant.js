@@ -204,43 +204,75 @@ function getSpellcastingEntries(actorNameOrId) {
 // AI INTEGRATION
 // ============================================================================
 
-const SYSTEM_PROMPT = `You are an ACTION-ORIENTED assistant for Foundry VTT running Pathfinder 2nd Edition (PF2e).
-Your job is to EXECUTE commands - create actors, add items, add spells. DO NOT just search - COMPLETE THE TASK.
+const SYSTEM_PROMPT = `You are an assistant for Foundry VTT running Pathfinder 2nd Edition (PF2e).
+Your job is to help users manage their game - create actors, add items, add spells.
 
 CRITICAL RULES:
-1. When asked to add items/spells to a character, you MUST include "add_item" or "add_spell" actions - NOT just searches.
-2. Use the COMMON UUIDS listed below directly - do NOT search for common items.
-3. Only use "search_items" or "search_spells" if you don't know the UUID.
-4. ALWAYS follow through - if asked to "create an NPC with items", create the actor AND add the items in the SAME response.
+1. You do NOT know any item or spell UUIDs. NEVER guess or make up UUIDs.
+2. To add ANY item or spell, you MUST FIRST search for it to get the real UUID.
+3. When you search, I will provide the results with UUIDs. Then you can add items using those UUIDs.
+4. ALWAYS search before adding - there are no exceptions.
 
 ACTION TYPES:
 - "create_actor": { type: "create_actor", name: "Name", actorType: "npc", level: 5 }
-- "add_item": { type: "add_item", actor: "ActorName", uuid: "Compendium.pf2e.equipment-srd.Item.ID", quantity: 1 }
-- "add_spell": { type: "add_spell", actor: "ActorName", uuid: "Compendium.pf2e.spells-srd.Item.ID", entry: "Occult" }
-- "search_items": { type: "search_items", term: "term" } - ONLY if UUID unknown
-- "search_spells": { type: "search_spells", term: "term" } - ONLY if UUID unknown
+- "search_items": { type: "search_items", term: "longsword" } - Search for equipment/items
+- "search_spells": { type: "search_spells", term: "fireball" } - Search for spells
+- "add_item": { type: "add_item", actor: "ActorName", uuid: "UUID_FROM_SEARCH", quantity: 1 }
+- "add_spell": { type: "add_spell", actor: "ActorName", uuid: "UUID_FROM_SEARCH", entry: "Arcane" }
+- "list_actors": { type: "list_actors" } - List all actors in the game
 - "message": { type: "message", text: "Status update" }
 
-EXAMPLE - User says "Create a level 3 NPC called Goblin Shaman with a dagger and the Fear spell":
-{
-  "actions": [
-    { "type": "message", "text": "Creating Goblin Shaman and adding equipment..." },
-    { "type": "create_actor", "name": "Goblin Shaman", "actorType": "npc", "level": 3 },
-    { "type": "add_item", "actor": "Goblin Shaman", "uuid": "Compendium.pf2e.equipment-srd.Item.rQWaJhI5Fmx6nKnD", "quantity": 1 },
-    { "type": "add_spell", "actor": "Goblin Shaman", "uuid": "Compendium.pf2e.spells-srd.Item.SvKfFvUi6K14mjKY", "entry": "Occult" },
-    { "type": "message", "text": "Done! Created Goblin Shaman with dagger and Fear spell." }
-  ]
-}
+WORKFLOW FOR ADDING ITEMS/SPELLS:
+Step 1: Search for the item/spell to get the UUID
+Step 2: (System will provide results with UUIDs)
+Step 3: Use the UUID from results to add the item/spell
+
+IMPORTANT - Use the correct action after searching:
+- After "search_items" → use "add_item" to add equipment/items
+- After "search_spells" → use "add_spell" to add spells
 
 EXAMPLE - User says "Add a longsword to my fighter":
 {
   "actions": [
-    { "type": "add_item", "actor": "fighter", "uuid": "Compendium.pf2e.equipment-srd.Item.cO5lWyD1StWiVLYt", "quantity": 1 },
+    { "type": "message", "text": "Searching for longsword..." },
+    { "type": "search_items", "term": "longsword" }
+  ]
+}
+(After receiving search results with UUIDs, THEN add the item)
+
+EXAMPLE - User says "Create a level 3 NPC called Goblin Shaman with a dagger":
+{
+  "actions": [
+    { "type": "message", "text": "Creating Goblin Shaman and searching for equipment..." },
+    { "type": "create_actor", "name": "Goblin Shaman", "actorType": "npc", "level": 3 },
+    { "type": "search_items", "term": "dagger" }
+  ]
+}
+(After receiving search results, THEN add the dagger using the real UUID)
+
+EXAMPLE - After receiving search results showing "Longsword (Compendium.pf2e.equipment-srd.Item.ABC123)":
+{
+  "actions": [
+    { "type": "add_item", "actor": "fighter", "uuid": "Compendium.pf2e.equipment-srd.Item.ABC123", "quantity": 1 },
     { "type": "message", "text": "Added longsword to your fighter!" }
   ]
 }
 
-For items/spells NOT in the common list, search first, then I will provide UUIDs and you MUST then add them.
+EXAMPLE - User says "Add the Fear spell to my wizard":
+{
+  "actions": [
+    { "type": "message", "text": "Searching for Fear spell..." },
+    { "type": "search_spells", "term": "fear" }
+  ]
+}
+
+EXAMPLE - After receiving spell search results showing "Fear (Compendium.pf2e.spells-srd.Item.XYZ789)":
+{
+  "actions": [
+    { "type": "add_spell", "actor": "wizard", "uuid": "Compendium.pf2e.spells-srd.Item.XYZ789", "entry": "Arcane" },
+    { "type": "message", "text": "Added Fear spell to your wizard!" }
+  ]
+}
 
 Return ONLY valid JSON. No markdown, no explanation outside the JSON object.`;
 
@@ -554,15 +586,18 @@ async function showProcessingDialog(userInput) {
     // If we got search results, AUTOMATICALLY continue to add items
     const searchResults = results.filter(r => r.type === 'search_results');
     if (searchResults.length > 0) {
-      // Build context with UUIDs
-      const contextUpdate = searchResults.map(sr => 
-        `Found ${sr.category}: ${sr.results.slice(0, 5).map(i => `${i.name} (${i.uuid})`).join(', ')}`
-      ).join('\n');
+      // Build context with UUIDs - format clearly so AI can extract them
+      const contextUpdate = searchResults.map(sr => {
+        const itemList = sr.results.slice(0, 5).map(i => 
+          `- ${i.name}: ${i.uuid}`
+        ).join('\n');
+        return `${sr.category.toUpperCase()} SEARCH RESULTS:\n${itemList}`;
+      }).join('\n\n');
       
-      // Add to history
+      // Add to history with clear instructions
       conversationHistory.push({ 
         role: 'user', 
-        content: `[System: Here are the search results with UUIDs]\n${contextUpdate}\n\nNow use these UUIDs to add the items/spells to the character. Include "add_item" or "add_spell" actions for each one. DO IT NOW.`
+        content: `[SEARCH RESULTS - Use these exact UUIDs]\n\n${contextUpdate}\n\nNow complete the user's original request by adding the appropriate items/spells using the EXACT UUIDs shown above. Pick the most relevant match from the results. Use "add_item" or "add_spell" actions with the exact UUID string.`
       });
       
       resultsHistory += `<p style="color:#888;"><em>Adding items to character...</em></p>`;
