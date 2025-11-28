@@ -35,20 +35,36 @@ function getWorldItem(itemName) {
 }
 
 /**
- * Get item from a specific compendium pack
+ * Get item from a specific compendium pack (supports partial matching)
  */
-async function getCompendiumItem(packId, itemName) {
+async function getCompendiumItem(packId, itemName, exactMatch = false) {
   const pack = game.packs.get(packId);
   if (!pack) {
     return { found: false, source: `Compendium: ${packId}`, error: 'Pack not found' };
   }
   
-  // Get the index
+  const searchTerm = itemName.toLowerCase();
   const index = await pack.getIndex();
-  const entry = index.find(e => e.name.toLowerCase() === itemName.toLowerCase());
   
-  if (entry) {
-    return {
+  let matches;
+  if (exactMatch) {
+    matches = index.filter(e => e.name.toLowerCase() === searchTerm);
+  } else {
+    matches = index.filter(e => e.name.toLowerCase().includes(searchTerm));
+  }
+  
+  if (matches.length > 0) {
+    // Sort by closest match
+    matches.sort((a, b) => {
+      const aExact = a.name.toLowerCase() === searchTerm;
+      const bExact = b.name.toLowerCase() === searchTerm;
+      if (aExact && !bExact) return -1;
+      if (!aExact && bExact) return 1;
+      return a.name.length - b.name.length;
+    });
+    
+    // Return all matches as array
+    return matches.map(entry => ({
       found: true,
       id: entry._id,
       name: entry.name,
@@ -56,23 +72,32 @@ async function getCompendiumItem(packId, itemName) {
       source: `Compendium: ${pack.metadata.label}`,
       packId: packId,
       uuid: `Compendium.${packId}.Item.${entry._id}`
-    };
+    }));
   }
   
   return { found: false, source: `Compendium: ${pack.metadata.label}` };
 }
 
 /**
- * Search all compendiums for an item
+ * Search all compendiums for an item (supports partial matching)
  */
-async function searchAllCompendiums(itemName) {
+async function searchAllCompendiums(itemName, exactMatch = false) {
   const results = [];
   const itemPacks = game.packs.filter(p => p.documentName === 'Item');
+  const searchTerm = itemName.toLowerCase();
   
   for (const pack of itemPacks) {
     try {
       const index = await pack.getIndex();
-      const matches = index.filter(e => e.name.toLowerCase() === itemName.toLowerCase());
+      
+      let matches;
+      if (exactMatch) {
+        // Exact match (case-insensitive)
+        matches = index.filter(e => e.name.toLowerCase() === searchTerm);
+      } else {
+        // Partial/contains match (case-insensitive)
+        matches = index.filter(e => e.name.toLowerCase().includes(searchTerm));
+      }
       
       for (const entry of matches) {
         results.push({
@@ -89,6 +114,15 @@ async function searchAllCompendiums(itemName) {
       console.warn(`Error searching pack ${pack.collection}:`, error);
     }
   }
+  
+  // Sort by closest match (exact matches first, then by name length)
+  results.sort((a, b) => {
+    const aExact = a.name.toLowerCase() === searchTerm;
+    const bExact = b.name.toLowerCase() === searchTerm;
+    if (aExact && !bExact) return -1;
+    if (!aExact && bExact) return 1;
+    return a.name.length - b.name.length; // Shorter names first
+  });
   
   return results;
 }
@@ -220,9 +254,9 @@ function showGetIdDialog() {
         <div class="form-group">
           <label>Search Location:</label>
           <select name="searchLocation" id="searchLocation">
-            <option value="world">World Items</option>
-            <option value="allCompendiums">All Compendiums</option>
+            <option value="allCompendiums" selected>All Compendiums (Recommended)</option>
             <option value="specificCompendium">Specific Compendium</option>
+            <option value="world">World Items</option>
             <option value="actor">Actor Inventory</option>
           </select>
         </div>
@@ -243,11 +277,18 @@ function showGetIdDialog() {
         
         <div class="form-group">
           <label>Item Name:</label>
-          <input type="text" name="itemName" placeholder="Enter exact item name...">
+          <input type="text" name="itemName" placeholder="Enter item name (e.g., longsword, fireball)...">
+        </div>
+        
+        <div class="form-group">
+          <label>
+            <input type="checkbox" name="exactMatch" style="width:auto; margin-right:5px;">
+            Exact match only
+          </label>
         </div>
         
         <p style="font-size:11px; color:#888;">
-          Note: Item name search is case-insensitive but must be an exact match.
+          Searches by partial match by default. Check "Exact match" for precise name matching.
         </p>
       </form>
       
@@ -267,11 +308,14 @@ function showGetIdDialog() {
         callback: async (html) => {
           const searchLocation = html.find('[name="searchLocation"]').val();
           const itemName = html.find('[name="itemName"]').val().trim();
+          const exactMatch = html.find('[name="exactMatch"]').is(':checked');
           
           if (!itemName) {
             ui.notifications.warn('Please enter an item name.');
             return;
           }
+          
+          ui.notifications.info(`Searching for "${itemName}"...`);
           
           let results;
           
@@ -280,11 +324,11 @@ function showGetIdDialog() {
               results = getWorldItem(itemName);
               break;
             case 'allCompendiums':
-              results = await searchAllCompendiums(itemName);
+              results = await searchAllCompendiums(itemName, exactMatch);
               break;
             case 'specificCompendium':
               const packId = html.find('[name="compendiumId"]').val();
-              results = await getCompendiumItem(packId, itemName);
+              results = await getCompendiumItem(packId, itemName, exactMatch);
               break;
             case 'actor':
               const actorName = html.find('[name="actorName"]').val();
@@ -292,13 +336,20 @@ function showGetIdDialog() {
               break;
           }
           
+          // Flatten if we got an array from specific compendium search
+          if (Array.isArray(results) && results.length > 0 && Array.isArray(results[0])) {
+            results = results.flat();
+          }
+          
           displayResults(results, itemName);
           
-          // If single result found, copy ID to clipboard
+          // If single result found, copy UUID to clipboard (more useful than just ID)
           if (!Array.isArray(results) && results.found) {
-            await copyToClipboard(results.id);
+            await copyToClipboard(results.uuid);
           } else if (Array.isArray(results) && results.length === 1) {
-            await copyToClipboard(results[0].id);
+            await copyToClipboard(results[0].uuid);
+          } else if (Array.isArray(results) && results.length > 1) {
+            ui.notifications.info(`Found ${results.length} matches. Check chat for details.`);
           }
         }
       },
